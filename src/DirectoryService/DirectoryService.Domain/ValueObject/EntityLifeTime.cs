@@ -45,16 +45,17 @@ public readonly record struct EntityLifeTime
         return new EntityLifeTime(createdAt, deletedAt, updatedAt);
     }
 
-    // Обновление даты изменения — возвращает новое значение с текущим временем
+    // Обновление даты изменения - возвращает новое значение с текущим временем
     public EntityLifeTime Update()
     {
         return new EntityLifeTime(CreatedAt, DeletedAt, DateTime.UtcNow);
     }
 
-    // Удаление — фиксируем дату удаления
+    // Удаление - фиксируем дату удаления и обновления
     public EntityLifeTime Delete()
     {
-        return new EntityLifeTime(CreatedAt, DateTime.UtcNow, UpdatedAt);
+        var now = DateTime.UtcNow;
+        return new EntityLifeTime(CreatedAt, now, now);
     }
 
     public bool IsDeleted()

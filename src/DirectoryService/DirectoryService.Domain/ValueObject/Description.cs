@@ -2,20 +2,12 @@ using DirectoryService.Domain.Utilit;
 
 namespace DirectoryService.Domain.ValueObject;
 
-// Объект для описания позиции
-public record Description
+// Описание позиции
+public sealed record Description : StringValue
 {
     public const int maxLength = 500;
 
-    public NotEmptyString Value { get; }
+    private Description(NotEmptyString value) : base(value) { }
 
-    private Description (NotEmptyString value)
-    {
-        Value = value;
-    }
-
-    public static Description Create (string value)
-    {
-        return new Description (NotEmptyString.Create(value, maxLength));
-    }
+    public static Description Create(string value) => new(NotEmptyString.Create(value, maxLength));
 }

@@ -1,8 +1,11 @@
-﻿using DirectoryService.Domain.ValueObject;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using DirectoryService.Domain.ValueObject;
 
 namespace DirectoryService.Domain.Entities;
 
-public class Position
+public class Position : Entity
 {
     // Идентификатор
     public PositionId Id { get; private set; }
@@ -11,22 +14,35 @@ public class Position
     // Описание позиции
     public Description Description { get; private set; }
     // Активна позиция или нет
-    public bool IsActive { get; private set; }
+    // Унаследовано от Entity
     // Даты создания и обновления
-    public EntityLifeTime EntityLifeTime { get; private set; }
+    // Унаследовано от Entity
 
-    private Position(PositionId id, Name name, Description description, bool isActive, EntityLifeTime entityLifeTime)
+    // Подразделения, в которых используется должность
+    private readonly List<DepartmentPosition> _departmentPositions = new();
+
+    public IReadOnlyList <DepartmentPosition> DepartmentPositions => _departmentPositions.AsReadOnly();
+
+    private Position(PositionId id, Name name, Description description, bool isActive, global::DirectoryService.Domain.ValueObject.EntityLifeTime entityLife)
+        : base(isActive, entityLife)
     {
         Id = id;
         Name = name;
         Description = description;
-        IsActive = isActive;
-        EntityLifeTime = entityLifeTime;
     }
 
     // Фабричный метод - единственный способ создать позицию
     public static Position CreateNew(Name name, Description description)
     {
+        if (name is null)
+        {
+            throw new ArgumentNullException(nameof(name), "Название должности не может быть пустым");
+        }
+        if (description is null)
+        {
+            throw new ArgumentNullException(nameof(description), "Описание должности не может быть пустым");
+        }
+
         return new Position(PositionId.New(), name, description, isActive: true, EntityLifeTime.CreatedNew());
     }
 
@@ -34,31 +50,74 @@ public class Position
     public void Deactivate()
     {
         EnsureIsActive();
+
+        // Нельзя архивировать должность, которая используется в активных подразделениях
+        if (_departmentPositions.Any(link => link.Department.IsActive))
+        {
+            throw new InvalidOperationException("Нельзя архивировать должность, которая используется в активных подразделениях");
+        }
+
         IsActive = false;
-        EntityLifeTime = EntityLifeTime.Update();
+        EntityLifeTime = EntityLifeTime.Delete();
     }
 
     // Изменение описания позиции
     public void UpdateDescription(Description newDescription)
     {
+        if (newDescription is null)
+        {
+            throw new ArgumentNullException(nameof(newDescription), "Новое описание должности не может быть пустым");
+        }
+
         EnsureIsActive();
+
+        // Если описание не изменилось, ничего не делаем
+        if (Description.Equals(newDescription))
+        {
+            return;
+        }
+
         Description = newDescription;
-        EntityLifeTime = EntityLifeTime.Update();
+        Touch();
     }
 
     // Переименование позиции
     public void Rename(Name newName)
     {
+        if (newName is null)
+        {
+            throw new ArgumentNullException(nameof(newName), "Новое название должности не может быть пустым");
+        }
+
         EnsureIsActive();
+
+        // Если название не изменилось, ничего не делаем
+        if (Name.Equals(newName))
+        {
+            return;
+        }
+
+        // Проверяем уникальность во всех связанных активных подразделениях.
+        // В архивированном подразделении уникальность не нужна
+        foreach (var link in _departmentPositions)
+        {
+            if (!link.Department.IsActive)
+            {
+                continue;
+            }
+
+            link.Department.EnsurePositionNameIsUnique(this, newName);
+        }
+        
         Name = newName;
-        EntityLifeTime = EntityLifeTime.Update();
+        Touch();
     }
 
-    private void EnsureIsActive()
-    {
-        if (!IsActive)
-        {
-            throw new InvalidOperationException("Нельзя изменить архивированную должность");
-        }
-    }
+
+    // Добавляем обратные связи с подразделением
+    internal void AddDepartmentPosition(DepartmentPosition link) => AddLink(_departmentPositions, link);
+
+    // Удаляем обратные связи с подразделением
+    internal void RemoveDepartmentPosition(DepartmentPosition link) => RemoveLink(_departmentPositions, link);
 }
+

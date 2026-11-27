@@ -2,22 +2,12 @@ using DirectoryService.Domain.Utilit;
 
 namespace DirectoryService.Domain.ValueObject;
 
-// Объект для названий (подразделения, локации, позиции)
-public record Name
+// Название (подразделения, локации, позиции)
+public sealed record Name : StringValue
 {
     public const int maxLength = 100;
 
-    // NotEmptyString гарантирует, что значение всегда валидное
-    public NotEmptyString Value { get; }
+    private Name(NotEmptyString value) : base(value) { }
 
-    private Name (NotEmptyString value)
-    {
-        Value = value;
-    }
-
-    // Фабричный метод - принимает строку, проверяет и создает Name
-    public static Name Create(string value)
-    {
-        return new Name (NotEmptyString.Create(value, maxLength));
-    }
+    public static Name Create(string value) => new(NotEmptyString.Create(value, maxLength));
 }
