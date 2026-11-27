@@ -2,20 +2,12 @@ using DirectoryService.Domain.Utilit;
 
 namespace DirectoryService.Domain.ValueObject;
 
-// Объект для адреса локации
-public record Address
+// Адрес локации
+public sealed record Address : StringValue
 {
     public const int maxLength = 200;
 
-    public NotEmptyString Value { get; }
+    private Address(NotEmptyString value) : base(value) { }
 
-    private Address (NotEmptyString value)
-    {
-        Value = value;
-    }
-
-    public static Address Create(string value)
-    {
-        return new Address (NotEmptyString.Create(value, maxLength));
-    }
+    public static Address Create(string value) => new(NotEmptyString.Create(value, maxLength));
 }
