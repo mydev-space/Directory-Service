@@ -46,6 +46,13 @@ public class Position : Entity
         return new Position(PositionId.New(), name, description, isActive: true, EntityLifeTime.CreatedNew());
     }
 
+    // Восстановление должности из базы данных, в том числе архивированной.
+    // Используется инфраструктурным слоем при загрузке aggregate
+    internal static Position Restore(PositionId id, Name name, Description description, bool isActive, EntityLifeTime entityLife)
+    {
+        return new Position(id, name, description, isActive, entityLife);
+    }
+
     // Деактивация позиции
     public void Deactivate()
     {

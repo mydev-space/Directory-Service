@@ -4,4 +4,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Тестам нужны internal-члены: фабрики восстановления сущностей из БД
+         и шов подмены часовых поясов -->
+    <InternalsVisibleTo Include="Tests" />
+  </ItemGroup>
 </Project>

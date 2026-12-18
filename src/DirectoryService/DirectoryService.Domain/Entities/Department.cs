@@ -68,6 +68,13 @@ public class Department : Entity
         return new Department(DepartmentId.New(), name, identifier, parentId: null, DepartmentPath.CreateRoot(identifier), depth: 0, isActive: true, EntityLifeTime.CreatedNew());
     }
 
+    // Восстановление подразделения из базы данных (ParentId != null, Parent == null).
+    // Используется инфраструктурным слоем — данные загружаются отдельно.
+    internal static Department Restore(DepartmentId id, Name name, Identifier identifier, DepartmentId? parentId, DepartmentPath path, short depth, bool isActive, EntityLifeTime entityLife)
+    {
+        return new Department(id, name, identifier, parentId, path, depth, isActive, entityLife);
+    }
+
     // Создание дочернего подразделения
     // Path и Depth вычисляются автоматически от родителя
     public static Department CreateNewChildDepartment(Name name, Identifier identifier, Department parent)
@@ -136,8 +143,127 @@ public class Department : Entity
         Touch();
     }
 
-    // Добавление должности в подразделение (связь многие-ко-многим)
+    // Добавление должности в подразделение (связь многие-ко-многим).
+    // Ранг назначается автоматически: следующий за максимальным занятым
     public void AddPosition(Position position)
+    {
+        EnsurePositionCanAdd(position);
+
+        var next = _positions.Count == 0
+            ? PositionRank.MinValue
+            : _positions.Max(p => p.Rank.Value) + 1;
+
+        InsertPosition(position, PositionRank.Create(next));
+    }
+
+    // Добавление должности с явным рангом.
+    // Занятые ранги не ниже нового сдвигаются на шаг вниз,
+    // поэтому ранг остаётся уникальным внутри подразделения
+    public void AddPosition(Position position, PositionRank rank)
+    {
+        if (rank is null)
+        {
+            throw new ArgumentNullException(nameof(rank), "Ранг должности не может быть пустым");
+        }
+
+        EnsurePositionCanAdd(position);
+
+        InsertPosition(position, rank);
+    }
+
+    // Перемещение должности на другой ранг.
+    // Должности, оказавшиеся на пути, сдвигаются на шаг — дубликат ранга невозможен
+    public void ChangePositionRank(PositionId positionId, PositionRank newRank)
+    {
+        if (positionId is null)
+        {
+            throw new ArgumentNullException(nameof(positionId), "Идентификатор должности не может быть пустым");
+        }
+        if (newRank is null)
+        {
+            throw new ArgumentNullException(nameof(newRank), "Ранг должности не может быть пустым");
+        }
+
+        EnsureIsActive();
+
+        var link = FindPositionLink(positionId);
+
+        // Ранги образуют плотную последовательность 1..N, поэтому выход за N
+        // означал бы дыру в нумерации
+        if (newRank.Value > _positions.Count)
+        {
+            throw new InvalidOperationException($"Ранг должности не может быть больше {_positions.Count}");
+        }
+
+        var current = link.Rank.Value;
+        var target = newRank.Value;
+
+        // Переход на то же место ничего не меняет
+        if (current == target)
+        {
+            return;
+        }
+
+        if (target < current)
+        {
+            foreach (var other in _positions
+                         .Where(p => !ReferenceEquals(p, link) && p.Rank.Value >= target && p.Rank.Value < current)
+                         .ToList())
+            {
+                other.ChangeRank(PositionRank.Create(other.Rank.Value + 1));
+            }
+        }
+        else
+        {
+            foreach (var other in _positions
+                         .Where(p => !ReferenceEquals(p, link) && p.Rank.Value > current && p.Rank.Value <= target)
+                         .ToList())
+            {
+                other.ChangeRank(PositionRank.Create(other.Rank.Value - 1));
+            }
+        }
+
+        link.ChangeRank(newRank);
+        Touch();
+    }
+
+    // Поднимает должность на ступень вверх: меняется рангами с ближайшей вышестоящей
+    public void MovePositionUp(PositionId positionId)
+    {
+        var link = FindEditablePositionLink(positionId);
+
+        var neighbour = _positions
+            .Where(p => !ReferenceEquals(p, link) && p.Rank.Value < link.Rank.Value)
+            .OrderByDescending(p => p.Rank.Value)
+            .FirstOrDefault();
+
+        if (neighbour is null)
+        {
+            throw new InvalidOperationException("Должность уже имеет максимальный ранг");
+        }
+
+        SwapRanks(link, neighbour);
+    }
+
+    // Опускает должность на ступень вниз: меняется рангами с ближайшей нижестоящей
+    public void MovePositionDown(PositionId positionId)
+    {
+        var link = FindEditablePositionLink(positionId);
+
+        var neighbour = _positions
+            .Where(p => !ReferenceEquals(p, link) && p.Rank.Value > link.Rank.Value)
+            .OrderBy(p => p.Rank.Value)
+            .FirstOrDefault();
+
+        if (neighbour is null)
+        {
+            throw new InvalidOperationException("Должность уже имеет минимальный ранг");
+        }
+
+        SwapRanks(link, neighbour);
+    }
+
+    private void EnsurePositionCanAdd(Position position)
     {
         if (position is null)
         {
@@ -156,10 +282,52 @@ public class Department : Entity
         {
             throw new InvalidOperationException("Должность с таким идентификатором или названием уже добавлена в подразделение");
         }
-        var link = new DepartmentPosition(this, position);
+    }
+
+    private void InsertPosition(Position position, PositionRank rank)
+    {
+        foreach (var other in _positions.Where(p => p.Rank.Value >= rank.Value).ToList())
+        {
+            other.ChangeRank(PositionRank.Create(other.Rank.Value + 1));
+        }
+
+        var link = new DepartmentPosition(this, position, rank);
 
         AddLink(_positions, link);
         position.AddDepartmentPosition(link);
+
+        Touch();
+    }
+
+    private DepartmentPosition FindPositionLink(PositionId positionId)
+    {
+        var link = _positions.FirstOrDefault(p => p.PositionId.Equals(positionId));
+
+        if (link is null)
+        {
+            throw new InvalidOperationException("Должность не добавлена в подразделение");
+        }
+
+        return link;
+    }
+
+    private DepartmentPosition FindEditablePositionLink(PositionId positionId)
+    {
+        if (positionId is null)
+        {
+            throw new ArgumentNullException(nameof(positionId), "Идентификатор должности не может быть пустым");
+        }
+
+        EnsureIsActive();
+
+        return FindPositionLink(positionId);
+    }
+
+    private void SwapRanks(DepartmentPosition first, DepartmentPosition second)
+    {
+        var firstRank = first.Rank;
+        first.ChangeRank(second.Rank);
+        second.ChangeRank(firstRank);
 
         Touch();
     }
@@ -344,6 +512,43 @@ public class Department : Entity
 
         IsActive = false;
         EntityLifeTime = EntityLifeTime.Delete();
+    }
+
+    // Связывает уже восстановленное дочернее подразделение с родителем.
+    // Используется инфраструктурным слоем при загрузке дерева из БД
+    internal void AttachChildToParent(Department child)
+    {
+        _children.Add(child);
+        child.Parent = this;
+    }
+
+    // Присоединяет уже существующую связь с должностью без бизнес-проверок.
+    // Используется инфраструктурным слоем при загрузке связок из БД,
+    // где связь может ссылаться на архивированную должность
+    internal void AttachPositionLink(DepartmentPosition link) => AddLink(_positions, link);
+
+    // Присоединяет уже существующую связь с локацией без бизнес-проверок.
+    // Используется инфраструктурным слоем при загрузке связок из БД,
+    // где связь может ссылаться на архивированную локацию
+    internal void AttachLocationLink(DepartmentLocation link) => AddLink(_locations, link);
+
+    // Внутренние хелперы для тестов: позволяют намеренно нарушить
+    // согласованность сущности и проверить, что AttachToParent
+    // корректно обнаруживает проблемные состояния
+    internal void ForceParentMismatch(Department parent)
+    {
+        Parent = parent;
+    }
+
+    internal void DetachFromParentChildrenOnly(Department parent)
+    {
+        parent._children.Remove(this);
+    }
+
+    internal void ForceParentIdNullKeepingChild(Department parent)
+    {
+        ParentId = null;
+        Parent = null;
     }
 
     // Название дочернего подразделения уникально в пределах родителя

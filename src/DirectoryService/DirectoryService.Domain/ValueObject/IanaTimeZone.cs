@@ -8,6 +8,11 @@ public record IanaTimeZone
 {
     public string Value { get; }
 
+    // Шов для тестов: позволяет подставить разрешение часового пояса,
+    // чтобы проверить ветки с некорректными данными без зависимости от tzdata.
+    // В проде всегда TimeZoneInfo.FindSystemTimeZoneById
+    internal static Func<string, TimeZoneInfo> ResolveTimeZone { get; set; } = TimeZoneInfo.FindSystemTimeZoneById;
+
     private IanaTimeZone (string value)
     {
         Value = value;
@@ -32,7 +37,7 @@ public record IanaTimeZone
 
         try
         {
-            timeZoneInfo = TimeZoneInfo.FindSystemTimeZoneById(formatted);
+            timeZoneInfo = ResolveTimeZone(formatted);
         }
         catch (TimeZoneNotFoundException ex)
         {
