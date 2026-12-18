@@ -12,5 +12,7 @@ public abstract record EntityId
         Value = value;
     }
 
-    public override string ToString() => Value.ToString("D");
+    // sealed обязателен: без него компилятор генерирует ToString
+    // в каждом производном record и формат "Guid D" теряется
+    public sealed override string ToString() => Value.ToString("D");
 }

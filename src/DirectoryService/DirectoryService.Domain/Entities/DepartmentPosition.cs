@@ -3,7 +3,9 @@ using DirectoryService.Domain.ValueObject;
 
 namespace DirectoryService.Domain.Entities
 {
-    // Свзяь между подразделением и должностью
+    // Свзяь между подразделением и должностью.
+    // Ранг принадлежит именно связи: одна и та же должность
+    // в разных подразделениях может иметь разную значимость
     public class DepartmentPosition
     {
         public DepartmentId DepartmentId { get; }
@@ -12,7 +14,10 @@ namespace DirectoryService.Domain.Entities
         public Department Department {get;}
         public Position Position {get; }
 
-        internal DepartmentPosition(Department department, Position position)
+        // Ранг должности в этом подразделении, уникален внутри подразделения
+        public PositionRank Rank { get; private set; }
+
+        internal DepartmentPosition(Department department, Position position, PositionRank rank)
         {
             if (department is null)
             {
@@ -22,11 +27,28 @@ namespace DirectoryService.Domain.Entities
             {
                 throw new ArgumentNullException(nameof(position));
             }
+            if (rank is null)
+            {
+                throw new ArgumentNullException(nameof(rank));
+            }
             DepartmentId = department.Id;
             PositionId = position.Id;
 
             Department = department;
             Position = position;
+            Rank = rank;
+        }
+
+        // Меняет ранг. Доступно только подразделению,
+        // которое само следит за уникальностью рангов
+        internal void ChangeRank(PositionRank newRank)
+        {
+            if (newRank is null)
+            {
+                throw new ArgumentNullException(nameof(newRank));
+            }
+
+            Rank = newRank;
         }
     }
 }

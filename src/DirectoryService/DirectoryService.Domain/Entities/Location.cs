@@ -46,6 +46,13 @@ public class Location : Entity
         return new Location (LocationId.New(), name, address, timezone, isActive: true, EntityLifeTime.CreatedNew());
     }
 
+    // Восстановление локации из базы данных, в том числе архивированной.
+    // Используется инфраструктурным слоем при загрузке aggregate
+    internal static Location Restore(LocationId id, Name name, Address address, IanaTimeZone timezone, bool isActive, EntityLifeTime entityLife)
+    {
+        return new Location(id, name, address, timezone, isActive, entityLife);
+    }
+
     // Изменение названия локации
     public void Rename (Name newName)
     {
